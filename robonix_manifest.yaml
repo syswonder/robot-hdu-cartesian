@@ -3,10 +3,10 @@ name: robonix-hdu-cartesian-deploy
 
 catalog:
   name: robonix.robot.hdu.cartesian
-  version: 0.1.0
-  description: 3-axis XYZ Cartesian pen plotter driven by an external PLC over TCP.
+  version: 0.1.1
+  description: 3-axis XYZ Cartesian pen plotter for Hangzhou Dianzi University, controlled by an external PLC via TCP.
   license: MIT
-  tags: [robot, deploy, xyz, plotter, gantry, plc]
+  tags: [robot, deploy, plotter, gantry, plc]
   maintainers:
     - shadosider <1439107161@qq.com>
     - MuoTT <muott0927@gmail.com>
@@ -22,11 +22,9 @@ system:
     listen: 127.0.0.1:50071
     log: info
     vlm:
-      # Placeholders only. Fill these in robonix_manifest.local.yaml, which
-      # is git-ignored. Never commit or share a real API key.
-      upstream:   ""  # e.g. https://api.deepseek.com/v1
-      api_key:    ""  # e.g. sk-xxxxx - never commit a real key
-      model:      ""  # e.g. deepseek-flash
+      upstream: ${VLM_BASE_URL}
+      api_key: ${VLM_API_KEY}
+      model: ${VLM_MODEL}
       api_format: openai
   liaison:  { listen: 127.0.0.1:50081, log: info }
 

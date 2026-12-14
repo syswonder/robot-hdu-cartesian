@@ -4,10 +4,6 @@ version = "0.0.0"
 description = "Robonix XYZ Cartesian pen plotter deployment"
 requires-python = ">=3.10"
 
-# One shared environment for the primitive and both skills. The Robonix
-# Python runtime itself (robonix_api) is still injected at process start via
-# `rbnx path robonix-api`; these are its runtime dependency pins so the
-# generated stubs import against compatible grpc/protobuf versions.
 dependencies = [
     "numpy>=1.24",
     "Pillow>=10.0",
@@ -19,7 +15,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "grpcio-tools==1.80.0"]
+dev = ["pytest>=8", "grpcio-tools==1.76.0"]
 
 [tool.uv]
 package = false

@@ -37,121 +37,39 @@ system:
 # able to find robonix/primitive/plotter/* at activation time.
 primitive:
   - name: cartesian_plotter
-    url: https://github.com/syswonder/primitive-hdu-cartesian-plotter-rbnx.git
+    path: ./packages/primitives/primitive-hdu-cass-plc
+    # 传输：get_state / move / home 挂 gRPC + MCP；power_on / power_off 仅 MCP。
+    # 构建必须用 `rbnx codegen --mcp`（包内 scripts/build.sh 已带），否则
+    # hdu_cass_plc_mcp 不存在，进程在 import 期就失败。
     config:
-      # MatrixBox MX4001 PLC, TCP server on port 2000 (SDK default).
-      host: 192.168.1.135
-      port: 2000
-      # Connect timeout and the floor for per-point ACK timeouts.
-      timeout_s: 30.0
-      connect_on_init: true
-      units: mm
-      # Pen heights in the paper frame. Machine zero is 50 mm above the
-      # paper's lower-left corner, so the paper surface is z = -50.
-      z_up: -46.0
-      z_down: -50.0
-      # Z travel limits used for validation. These are machine-specific:
-      # override them to match another rig's physical stroke. The check is
-      # z_min <= z_down < z_up <= z_max.
-      z_min: -50.0
-      z_max: 0.0
-      # Drawable area in the paper frame (origin 0,0 at the paper corner;
-      # x/y minima are always 0). Reported to skills via the geometry
-      # contract.
-      area_x_max: 180.0
-      area_y_max: 150.0
-      # Global motion profile (PLC SET_PARAM: 6 x float32).
-      velocity: 20.0
-      acceleration: 300.0
-      deceleration: 300.0
-      jerk: 3000.0
-      status_rate_hz: 2.0
-      max_points: 100000
-
-# ── Skills: text and drawing, both → primitive ───────────────────────
-# Lazily activated by the executor on the first MCP call. Text writing and
-# drawing are separate packages so their configs and tool surfaces stay
-# small. Both resolve the same plotter primitive; all geometry (drawable
-# area, pen heights, font/outline code) is vendored in each skill package
-# or read from the primitive's geometry contract — nothing comes from a
-# shared SDK.
-skill:
-  - name: write_text
-    url: https://github.com/syswonder/skill-write_text-rbnx.git
-    config:
-      font_size_mm: 10.0
-      line_spacing: 1.5
-      letter_spacing_mm: 0.5
-      origin_x: 5.0
-      origin_y: -1.0
-      auto_home: true
-      resolve_timeout_s: 60.0
-      max_points: 50000
-      trajectory_timeout_s: 600.0
-
-  # Drawing only: scene / render_preview / image / list_images.
-  # image_dir is the only read root (plus output_dir); output_dir is the
-  # write root. debug enables render_preview; actual drawing always uses
-  # scene or image.
-  # Speed/acceleration/pen heights are primitive-level: set them with
-  # plotter_set_params (or plotter_home for homing), not in this config.
-  # Relative paths resolve to images/ under the deployment root (the
-  # directory containing packages/), or under ROBONIX_WORKSPACE when that
-  # is set.
-  - name: draw
-    url: https://github.com/syswonder/skill-draw-rbnx.git
-    config:
-      auto_home: true
-      # Home before sending a trajectory. plotter_home is still a separate
-      # MCP tool; pass skip_home=true when it was already called.
-      home_before_draw: true
-      image_dir: images
-      # Empty -> same as image_dir. Generated files are always readable
-      # by the image tool, whether or not the two directories differ.
-      output_dir: ""
-      # If true, render_preview is enabled and scene writes
-      # output_dir/last_preview.png before moving (skip_preview=true skips
-      # it). Preview failures warn but never block drawing. If false, no
-      # preview is written.
-      debug: false
-      # Text-to-image for prompt. Set enabled=true and fill base_url,
-      # model and api_key to turn "draw a cat" into imagegen -> lineart.
-      # The service must speak the OpenAI /images/generations API.
-      imagegen_enabled: false
-      imagegen_base_url: ""            # e.g. http://127.0.0.1:8000/v1
-      imagegen_model: ""               # e.g. dall-e-3 / flux-1.1-pro
-      imagegen_api_key: ""             # or IMAGE_GEN_API_KEY / OPENAI_API_KEY
-      imagegen_size: "1024x768"
-      imagegen_timeout_s: 120.0
-      # Optional suffix appended to every prompt, e.g.
-      # "high contrast, clean white background, black line art, no text".
-      imagegen_prompt_suffix: ""
-      allowed_image_suffixes: [".png", ".jpg", ".jpeg", ".bmp", ".webp"]
-      max_list_images: 200
-      simplify_px: 1.5
-      image_margin_mm: 5.0
-      image_fill: 0.8
-      # image tracing. auto = skeleton for preview PNGs, outline
-      # otherwise; use lineart for photos and grey artwork.
-      trace: auto
-      trace_lineart_sigma: 1.2
-      trace_lineart_detail: 1.0
-      trace_spur_px: 2.0
-      trace_min_length_mm: 1.0
-      # Join fragments whose endpoints are within this many pixels, so
-      # lineart/skeleton strokes stay continuous (0 disables).
-      trace_bridge_px: 3.0
-      # Default canvas size is NOT configured here: it follows the
-      # primitive's drawable area (area_x_max x area_y_max), refreshed on
-      # activation. Omit generate_default_width_mm/height_mm entirely.
-      # Millimetres per pixel: 0.25 = 4 px/mm -> 720 x 600 for the paper.
-      generate_pixel_to_mm: 0.25
-      generate_line_width_mm: 0.5
-      generate_supersample: 2
-      generate_max_pixels: 4096
-      generate_max_spec_bytes: 1048576
-      generate_max_strokes: 20000
-      generate_max_points: 200000
-      resolve_timeout_s: 60.0
-      max_points: 50000
-      trajectory_timeout_s: 600.0
+      # ── 语义 ──────────────────────────────────────────────────────────
+      # 本体的关节数（1..6），决定 ACS 请求的长度与 get_state(ACS) 的返回个数。
+      # 必填、无默认：配错只会静默截断，所以缺失直接让 INIT 失败。
+      # 关节名按 J1..J<dof> 自动生成；MCS 维度恒为 6，不受它影响。
+      dof: 3
+      # PLC 是否真的能读回 MCS（需要正解 FK）。不确定就先留 true，
+      # 真机上失败会明确回 plc_status=2，再改 false。
+      supports_mcs: true
+      # 拒绝全零目标：agent 构造的空请求天然全零，放行等于让臂冲回零位。
+      reject_zero_target: true
+      # 关栈（Ctrl-C / rbnx shutdown）时先给连过的目标发 POWER_OFF，再关会话。
+      # 不是急停、不中止在途运动；失能瞬间垂直轴可能下沉。设为 false 时停栈
+      # 不动伺服（现场若要求「停栈不改变使能状态」才这么写）。
+      shutdown_power_off: true
+      # 工位配置（相对部署仓库根）：`tcp` 小节是 PLC 的默认 IP / 端口，
+      # `workspace` 小节是笛卡尔工作空间。PLC 只判「关节可达」，不判「会不会撞到
+      # 工位」；盒子由知道现场布置的这一层定，越界在发帧前拒（transport_error=12）。
+      # 只判 MCS 目标：本层不做运动学换算，ACS 目标原样下发由 PLC 判关节限位。
+      # 读不到 / 读不懂就启动失败，不会退化成「不限位、地址为空」。
+      # **改完要重启栈**：INIT 时读一次，不是每条命令都看文件。
+      workcell_file: "config/workcell.yaml"
+      # 以下速度**只用于估算 ACK 超时**，不改变机器实际速度。
+      # MOVE 载荷里没有速度字段，速度由 PLC 内部常量决定。
+      # move_speed_mm_s 只用于 MCS 目标；ACS 目标直接用 unknown_move_timeout_s。
+      move_speed_mm_s: 200.0
+      # 已不参与估算，保留仅为兼容旧清单。
+      move_speed_deg_s: 90.0
+      # 同理已不参与估算（回零的超时走 unknown_move_timeout_s）。
+      home_speed_units_s: 30.0
+      # 与固件 ARM1_tsWaitMov = 120000 周期一致。
+      unknown_move_timeout_s: 120.0

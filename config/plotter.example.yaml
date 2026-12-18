@@ -1,0 +1,10 @@
+# 绘图几何：可绘制区域（纸张左下角为原点，+X 右，+Y 上，单位 mm）与抬笔/落笔高度（mm）。
+# 由 skill-write_text / skill-draw 在激活时读取（相对部署仓库根或 $ROBONIX_WORKSPACE）。
+# 原语 hdu_cass_plc 的 workcell.yaml 只认 tcp / workspace 两个小节，笔高不放进那里。
+drawable:
+  x: [0.0, 180.0]
+  y: [0.0, 150.0]
+
+pen:
+  z_up: -46.0
+  z_down: -50.0

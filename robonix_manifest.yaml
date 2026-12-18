@@ -13,9 +13,12 @@ catalog:
 
 # Robonix system services. atlas / executor / pilot / liaison ship with
 # robonix-cli; rbnx boot spawns them in this order before any user package.
+# atlas/executor/liaison bind 0.0.0.0 so a remote robonix-client on the trusted
+# LAN can connect; keep this host on a trusted network (or restore 127.0.0.1
+# for local-only use). pilot stays loopback-only.
 system:
-  atlas:    { listen: 127.0.0.1:50051, log: info }
-  executor: { listen: 127.0.0.1:50061, log: info }
+  atlas:    { listen: 0.0.0.0:50051, log: info }
+  executor: { listen: 0.0.0.0:50061, log: info }
   soma:
     robot_yaml: ./soma.yaml
   pilot:
@@ -26,53 +29,35 @@ system:
       api_key: ${VLM_API_KEY}
       model: ${VLM_MODEL}
       api_format: openai
-  liaison:  { listen: 127.0.0.1:50081, log: info }
+  liaison:  { listen: 0.0.0.0:50081, log: info }
 
 # ── Primitive: PLC/TCP device layer ──────────────────────────────────
 # The ONLY package that knows how to talk to the PLC. It owns the TCP
 # framing, CRC, point-by-point ACK policy, homing and status reporting.
-# Declared first: rbnx boot has no defer/retry, so the skill must be
-# able to find robonix/primitive/plotter/* at activation time.
+# Declared first: rbnx boot has no defer/retry, so the skills must be
+# able to find robonix/primitive/hdu_cass_plc/* at activation time.
+# Packages live in their own GitHub repos and are cloned by rbnx into
+# rbnx-boot/cache/<repo-name>/. For local development with packages/
+# checked out in this workspace, copy this file to the git-ignored
+# robonix_manifest.local.yaml and use path: packages/... entries instead.
 primitive:
-  - name: cartesian_plotter
-    url: https://github.com/syswonder/primitive-hdu-cartesian-plotter-rbnx.git
+  - name: hdu_cass_plc
+    url: https://github.com/syswonder/primitive-hdu-cass-plc-rbnx.git
     config:
-      # MatrixBox MX4001 PLC, TCP server on port 2000 (SDK default).
-      host: 192.168.1.135
-      port: 2000
-      # Connect timeout and the floor for per-point ACK timeouts.
-      timeout_s: 30.0
-      connect_on_init: true
-      units: mm
-      # Pen heights in the paper frame. Machine zero is 50 mm above the
-      # paper's lower-left corner, so the paper surface is z = -50.
-      z_up: -46.0
-      z_down: -50.0
-      # Z travel limits used for validation. These are machine-specific:
-      # override them to match another rig's physical stroke. The check is
-      # z_min <= z_down < z_up <= z_max.
-      z_min: -50.0
-      z_max: 0.0
-      # Drawable area in the paper frame (origin 0,0 at the paper corner;
-      # x/y minima are always 0). Reported to skills via the geometry
-      # contract.
-      area_x_max: 180.0
-      area_y_max: 150.0
-      # Global motion profile (PLC SET_PARAM: 6 x float32).
-      velocity: 20.0
-      acceleration: 300.0
-      deceleration: 300.0
-      jerk: 3000.0
-      status_rate_hz: 2.0
-      max_points: 100000
+      dof: 3
+      supports_mcs: true
+      reject_zero_target: true
+      shutdown_power_off: true
+      workcell_file: "config/workcell.yaml"
 
 # ── Skills: text and drawing, both → primitive ───────────────────────
 # Lazily activated by the executor on the first MCP call. Text writing and
 # drawing are separate packages so their configs and tool surfaces stay
-# small. Both resolve the same plotter primitive; all geometry (drawable
-# area, pen heights, font/outline code) is vendored in each skill package
-# or read from the primitive's geometry contract — nothing comes from a
-# shared SDK.
+# small. Both resolve the same hdu_cass_plc primitive (move/home over
+# gRPC) and send one MCS move per planned waypoint; drawable area and pen
+# heights are read on activation from config/plotter.yaml (template:
+# config/plotter.example.yaml). Font/outline code is vendored in each skill
+# package — nothing comes from a shared SDK.
 skill:
   - name: write_text
     url: https://github.com/syswonder/skill-write_text-rbnx.git
@@ -87,21 +72,24 @@ skill:
       max_points: 50000
       trajectory_timeout_s: 600.0
 
-  # Drawing only: scene / render_preview / image / list_images.
+  # Drawing only: scene / render_preview / prompt / image / list_images.
   # image_dir is the only read root (plus output_dir); output_dir is the
   # write root. debug enables render_preview; actual drawing always uses
   # scene or image.
-  # Speed/acceleration/pen heights are primitive-level: set them with
-  # plotter_set_params (or plotter_home for homing), not in this config.
+  # Speed and pen heights are NOT configurable here: the hdu_cass_plc
+  # primitive has no speed parameter, and pen heights come from
+  # config/plotter.yaml (template: config/plotter.example.yaml). Homing is
+  # done by this skill itself (auto_home / home_before_draw), or by the
+  # primitive's MCP ``home`` tool (pass skip_home=true when already homed).
   # Relative paths resolve to images/ under the deployment root (the
-  # directory containing packages/), or under ROBONIX_WORKSPACE when that
-  # is set.
+  # directory containing robonix_manifest.yaml), or under ROBONIX_WORKSPACE
+  # when that is set.
   - name: draw
     url: https://github.com/syswonder/skill-draw-rbnx.git
     config:
       auto_home: true
-      # Home before sending a trajectory. plotter_home is still a separate
-      # MCP tool; pass skip_home=true when it was already called.
+      # Home before sending a trajectory. The primitive's ``home`` is still
+      # a separate MCP tool; pass skip_home=true when it was already called.
       home_before_draw: true
       image_dir: images
       # Empty -> same as image_dir. Generated files are always readable
@@ -140,8 +128,8 @@ skill:
       # lineart/skeleton strokes stay continuous (0 disables).
       trace_bridge_px: 3.0
       # Default canvas size is NOT configured here: it follows the
-      # primitive's drawable area (area_x_max x area_y_max), refreshed on
-      # activation. Omit generate_default_width_mm/height_mm entirely.
+      # drawable area in config/plotter.yaml (x_max - x_min, y_max - y_min),
+      # refreshed on activation. Omit generate_default_width_mm/height_mm.
       # Millimetres per pixel: 0.25 = 4 px/mm -> 720 x 600 for the paper.
       generate_pixel_to_mm: 0.25
       generate_line_width_mm: 0.5

@@ -1,60 +1,43 @@
-# XYZ Cartesian Pen Plotter
+# XYZ Cartesian Pen Plotter (robot-hdu-cartesian)
 
-Robonix deployment for a desktop three-axis XYZ Cartesian pen plotter
-(`robot-hdu-cartesian`). The robot writes and draws on a 180 mm × 150 mm
-sheet with a single pen. It has no chassis, no arm joints, no camera, and no
-autonomous motion: an external PLC owns interpolation, limits, and the
-emergency stop, while Robonix only sends validated millimetre waypoints.
+Robonix deployment for a desktop three-axis XYZ Cartesian pen plotter.
+The robot writes and draws on a 180 mm × 150 mm sheet with a single pen. It
+has no chassis, no arm joints, no camera, and no autonomous motion: an
+external PLC owns interpolation, limits, and the emergency stop, while
+Robonix only sends validated millimetre waypoints.
 
-![alt text](assets/robot.png)
+![XYZ Cartesian pen plotter](assets/robot.png)
 
 ## Hardware
 
 | Component | Model | Deployment configuration |
 | --- | --- | --- |
 | Motion | XYZ Cartesian gantry | Three linear axes; 180 mm × 150 mm travel; paper origin at the lower-left corner, +X right, +Y up |
-| Controller | MatrixBox MX4001 PLC | TCP server at `192.168.1.135:2000`; framed `SOF 0xAA55`, `CMD`, `LEN`, `SEQ`, `PAYLOAD`, `CRC16-Modbus`; one motion command in flight, point-by-point ACK |
-| Tool | Single pen | Pen-up `z=-46` mm, pen-down `z=-50` mm; no pen changer, pressure control, or ink sensing |
-| Compute | Robonix host | VMware on Windows PC |
-| Paper | 180 mm × 150 mm | Machine zero `(0,0,0)` is 50 mm above the paper's lower-left corner |
+| Controller | MatrixBox MX4001 PLC | TCP server configured in `config/workcell.yaml` (example `192.168.1.50:2000`); framed `SOF 0xAA55`, `CMD`, `LEN`, `SEQ`, `PAYLOAD`, `CRC16-Modbus`; one motion command in flight, point-by-point ACK |
+| Tool | Single pen | Pen-up / pen-down heights configured in `config/plotter.yaml` (example `z=-46` / `z=-50` mm); no pen changer, pressure control, or ink sensing |
+| Compute | Robonix host | Linux host running the Robonix runtime (the reference setup used a Linux VM on a Windows PC) |
+| Paper | 180 mm × 150 mm | Machine zero `(0,0,0)` is 50 mm above the paper's lower-left corner in the example configuration |
 
-The PLC address, pen heights, motion profile, and provider IDs are defined in
-[`robonix_manifest.yaml`](robonix_manifest.yaml) and overridden with
-machine-local values in the git-ignored `robonix_manifest.local.yaml`. The body
-hierarchy, footprint, and capability boundaries are defined in
-[`soma.yaml`](soma.yaml) and [`urdf/xyz_plotter.urdf`](urdf/xyz_plotter.urdf).
+The PLC target and Cartesian workspace box live in `config/workcell.yaml`
+(template: `config/workcell.example.yaml`); the drawable area and pen heights
+live in `config/plotter.yaml` (template: `config/plotter.example.yaml`).
+Both real files are machine-local and git-ignored; copy them from the examples
+during setup.
 
 Geometry is millimetres everywhere: paper coordinates, waypoints, workspace
 limits, and PLC payloads. The URDF is description-only and never used for
 control.
 
-## Deployment layout
+## Related repositories
 
-```text
-robot-hdu-cartesian/
-├── robonix_manifest.yaml          # production manifest: system + primitive + 2 skills
-├── robonix_manifest.local.yaml    # git-ignored local credentials/host override
-├── soma.yaml                      # robot body and capability description
-├── urdf/xyz_plotter.urdf          # base_link -> x/y/z sliders (description only)
-├── pyproject.toml                 # shared uv environment for all packages
-├── uv.lock
-├── .python-version
-├── scripts/uv_sync.sh             # serialized uv sync used by package builds
-├── docs/
-│   ├── ARCHITECTURE.md
-│   └── PLC_PROTOCOL.md
-└── packages/
-    ├── primitives/primitive-hdu-cartesian-plotter-rbnx/   # device layer: PLC/TCP + motion
-    └── skills/
-        ├── skill-write_text-rbnx/                     # text -> waypoints
-        └── skill-draw-rbnx/                           # scene / image / prompt -> waypoints
-```
+This repository is the **robot body / deployment** repo. It references three
+independently versioned packages by URL:
 
-| Layer | Package | Contracts | Responsibility |
+| Layer | Repository | Contracts | Responsibility |
 | --- | --- | --- | --- |
-| primitive | [`primitive-hdu-cartesian-plotter-rbnx`](packages/primitives/primitive-hdu-cartesian-plotter-rbnx/README.md) | `robonix/primitive/plotter/{driver,trajectory,home,set_params,status,geometry}` | The only package that talks TCP to the PLC; coordinates and motion parameters only |
-| skill | [`skill-write_text-rbnx`](packages/skills/skill-write_text-rbnx/README.md) | `robonix/skill/write_text/{driver,write}` | Turns Chinese/English text into pen strokes |
-| skill | [`skill-draw-rbnx`](packages/skills/skill-draw-rbnx/README.md) | `robonix/skill/draw/{driver,config,scene,prompt,render_preview,image,list_images}` | Declarative scenes, prompt-to-image, debug previews, and traced images |
+| primitive | [`primitive-hdu-cass-plc-rbnx`](https://github.com/syswonder/primitive-hdu-cass-plc-rbnx) | `robonix/primitive/hdu_cass_plc/{get_state,move,home,power_on,power_off}` | The only package that talks TCP to the PLC; state, power, homing, and point-by-point motion |
+| skill | [`skill-write_text-rbnx`](https://github.com/syswonder/skill-write_text-rbnx) | `robonix/skill/write_text/write` | Turns Chinese/English text into pen strokes |
+| skill | [`skill-draw-rbnx`](https://github.com/syswonder/skill-draw-rbnx) | `robonix/skill/draw/{config,scene,prompt,render_preview,image,list_images}` | Declarative scenes, prompt-to-image, debug previews, and traced images |
 
 Text and drawing share the same primitive but have disjoint configuration and
 tool surfaces. Keeping them in separate packages keeps each `config.spec`
@@ -62,88 +45,145 @@ small and prevents text-only fields such as `font_size_mm` from leaking into
 the drawing tools.
 
 The primitive must be declared before the skills. `rbnx boot` has no
-defer/retry, and a skill resolves `robonix/primitive/plotter/*` when it is
-first activated.
+defer/retry, and a skill resolves `robonix/primitive/hdu_cass_plc/{move,home}`
+through Atlas when it is first activated.
+
+## Repository layout
+
+```text
+robot-hdu-cartesian/
+├── robonix_manifest.yaml          # robot deployment manifest (system + primitive + skills)
+├── soma.yaml                      # robot body and capability description
+├── urdf/xyz_plotter.urdf          # base_link -> x/y/z sliders (description only)
+├── config/
+│   ├── workcell.example.yaml      # PLC target + Cartesian workspace box template
+│   └── plotter.example.yaml       # drawable area + pen heights template
+├── assets/robot.png               # robot preview image
+├── docs/
+│   ├── ARCHITECTURE.md
+│   └── PLC_PROTOCOL.md
+├── .vlmkey.example                # VLM environment template
+├── LICENSE
+└── README.md
+```
+
+`config/workcell.yaml`, `config/plotter.yaml`, `.vlmkey` and
+`robonix_manifest.local.yaml` are local-only files covered by `.gitignore`.
 
 ## Prepare
 
-The primitive and both skills share one uv-managed environment at the
-repository root (`pyproject.toml`, `uv.lock`, `.python-version`, `.venv/`).
-Install [uv](https://docs.astral.sh/uv/) once, then:
+### Prerequisites
+
+- Robonix CLI and runtime (`rbnx setup` completed) and Python 3.10+.
+- Network access for `rbnx` to clone the three package repositories into
+  `rbnx-boot/cache/<repo-name>/` and for each package `scripts/build.sh` to
+  create its own `.venv` and install dependencies.
+- The PLC reachable from this host when you are ready to move the machine.
+
+### Configure the robot
 
 ```bash
-uv lock          # first checkout and after changing dependencies
-uv sync --locked
+cp config/workcell.example.yaml config/workcell.yaml
+cp config/plotter.example.yaml config/plotter.yaml
+$EDITOR config/workcell.yaml   # PLC host/port/allowed_hosts and workspace box
+$EDITOR config/plotter.yaml    # drawable area and pen-up/pen-down heights
 ```
 
-Commit `uv.lock` after dependency changes; `.venv/` stays local.
+### Configure the VLM environment
 
-The Robonix Python runtime itself (`robonix_api`, `grpcio`, `fastmcp`) is pinned in [`pyproject.toml`](pyproject.toml) and is still injected at process start via
-`rbnx path robonix-api`.
-
-Copy the deployment manifest to the git-ignored local file and fill in the
-machine-specific values:
+`robonix_manifest.yaml` expands `VLM_BASE_URL`, `VLM_API_KEY`, and
+`VLM_MODEL` from the environment. Keep the real key out of the repository:
 
 ```bash
-cp -n robonix_manifest.yaml robonix_manifest.local.yaml   # keep an existing local file
-$EDITOR robonix_manifest.local.yaml
+cp .vlmkey.example .vlmkey
+$EDITOR .vlmkey                # set VLM_BASE_URL / VLM_API_KEY / VLM_MODEL
+source .vlmkey                 # or: set -a; . ./.vlmkey; set +a
 ```
 
-Set `system.pilot.vlm.upstream`, `system.pilot.vlm.api_key`,
-`system.pilot.vlm.model`, and the PLC `primitive.config.host`. The checked-in
-`robonix_manifest.yaml` keeps those fields empty on purpose.
+> **Never commit `.vlmkey` or `robonix_manifest.local.yaml`.** `.gitignore`
+> excludes both, but a key can still leak through shell history, logs, editor
+> settings, or screenshots. If a key is exposed, rotate it immediately. Keep the
+> checked-in manifest free of credentials.
 
-> **Never commit or share `robonix_manifest.local.yaml`.** `.gitignore`
-> excludes `*.local.yaml`, but the file may contain a live VLM API key. Do not
-> paste the file or its `api_key` into issues, chat, logs, or screenshots. If a
-> key is exposed, rotate it immediately. Keep the checked-in manifest free of
-> credentials.
+### Local package development (optional)
 
-For the related PLC-side deployments, please see https://github.com/HDU-FROST/PLC-cartesian.
+`robonix_manifest.yaml` references the packages by GitHub `url:`. To build and
+test local checkouts under `packages/`, copy the manifest to the git-ignored
+`robonix_manifest.local.yaml` and replace each `url:` with a `path:`:
 
-The PLC must be reachable before boot when `connect_on_init: true`. Confirm
-TCP port 2000 is open; ICMP may be disabled on the PLC:
+```yaml
+primitive:
+  - name: hdu_cass_plc
+    path: packages/primitives/primitive-hdu-cass-plc
+    config: { ... }
+
+skill:
+  - name: write_text
+    path: packages/skills/skill-write_text-rbnx
+    config: { ... }
+
+  - name: draw
+    path: packages/skills/skill-draw-rbnx
+    config: { ... }
+```
+
+For the related PLC-side deployments, please see
+https://github.com/HDU-FROST/PLC-cartesian.
+
+The PLC does not need to be reachable at boot (the primitive connects lazily on
+the first request); before the first motion call confirm the configured TCP port
+is open. ICMP may be disabled on the PLC. Replace `<PLC_IP>` below with
+`tcp.host` from `config/workcell.yaml`:
 
 ```bash
-nc -z 192.168.1.135 2000 && echo "PLC TCP reachable"
+nc -z <PLC_IP> 2000 && echo "PLC TCP reachable"
 ```
 
 ## Build and boot
 
 ```bash
-rbnx build
-rbnx boot -f robonix_manifest.local.yaml
-rbnx caps | grep -E 'primitive/plotter|skill/write_text|skill/draw'
+rbnx build -f robonix_manifest.yaml
+source .vlmkey
+rbnx boot -f robonix_manifest.yaml
+```
+
+In another terminal:
+
+```bash
+rbnx caps -v | grep -E 'primitive/hdu_cass_plc|skill/write_text|skill/draw'
+rbnx tools
 rbnx chat
 ```
+
+`rbnx build -f robonix_manifest.yaml` clones the three `url:` packages into
+`rbnx-boot/cache/<repo-name>/` and runs each package's `scripts/build.sh`. Each
+package owns its `pyproject.toml` and creates a package-local `.venv` during
+build; there is no shared Python environment in this deployment repo. Re-run
+the build after changing a package or its capabilities. With a local
+`robonix_manifest.local.yaml`, use `-f robonix_manifest.local.yaml` with the
+`build`, `boot`, and `shutdown` commands below.
 
 Stop the stack with:
 
 ```bash
-rbnx shutdown -f robonix_manifest.local.yaml
+rbnx shutdown -f robonix_manifest.yaml
 ```
 
-`rbnx build` runs each package's `scripts/build.sh`, which invokes
-`rbnx codegen` and generates the gRPC/MCP stubs consumed by the primitive and
-the skills. Each build also runs `scripts/uv_sync.sh`, so the root `.venv` is
-ready before the first boot. Re-run the build after changing any `.srv`,
-`.msg`, or capability file.
+Unit tests live in each package repository (see their READMEs); this
+deployment repository has no Python unit tests of its own.
 
-Unit tests do not need Robonix, the PLC, or an image service:
+Operator endpoints from `robonix_manifest.yaml`:
 
-```bash
-uv run pytest \
-  packages/primitives/primitive-hdu-cartesian-plotter-rbnx/tests \
-  packages/skills/skill-write_text-rbnx/tests \
-  packages/skills/skill-draw-rbnx/tests -q
-```
+| Service | Listen address |
+| --- | --- |
+| Atlas | `0.0.0.0:50051` |
+| Executor | `0.0.0.0:50061` |
+| Pilot | `127.0.0.1:50071` |
+| Liaison | `0.0.0.0:50081` |
 
-Operator endpoints from the manifest:
-
-- Atlas: `127.0.0.1:50051`
-- Executor: `127.0.0.1:50061`
-- Pilot: `127.0.0.1:50071`
-- Liaison: `127.0.0.1:50081`
+Locally, connect to `127.0.0.1`; a remote `robonix-client` can connect to this
+host's LAN address, so keep the host on a trusted network (or change the Atlas,
+Executor, and Liaison listen addresses to `127.0.0.1` for local-only use).
 
 Example requests:
 
@@ -155,22 +195,28 @@ Example requests:
 
 ## Safety and bring-up order
 
-The PLC has no `STOP` command. Once `MOVE_LINEAR` is sent, Robonix cannot
-abort the move; use the PLC-side emergency stop. A failed job leaves the pen
-where it stopped, and a power loss discards the absolute position.
+The PLC has no `STOP` command. Once a move is sent, Robonix cannot abort it; use
+the PLC-side emergency stop. A failed job leaves the pen where it stopped, and
+a power loss discards the absolute position.
 
 Verify `z_down` by hand before the first run: too low punctures the paper, too
 high draws nothing.
 
 Bring-up order:
 
-0. `rbnx caps` must list `robonix/primitive/plotter/geometry`; the skills read
-   their drawable area and pen heights from it on activation.
-1. Confirm the PLC is reachable and `plotter_home` completes.
-2. Confirm the primitive status stream reports `connected` and `IDLE`.
+0. `rbnx caps -v` must list `robonix/primitive/hdu_cass_plc/{get_state,move,home}`
+   and the two skills; `config/workcell.yaml` and `config/plotter.yaml` must
+   exist with the right PLC target, drawable area, and pen heights.
+1. Confirm the PLC is reachable, call `get_state` (check `plc_status`), then
+   `power_on` and `home` via the primitive's MCP tools.
+2. Confirm `get_state` reports `powered` / `homed` after the bring-up steps.
 3. Dry-run a short text or scene and check the point count and bounding box.
 4. Draw a small test pattern in a clear workspace area.
 5. Only then run larger jobs.
+
+If the link is lost mid-session the primitive marks the target poisoned
+(`transport_error=1`) and refuses further calls: `rbnx shutdown`, power-cycle
+the PLC, then `rbnx boot`.
 
 ## Drawing policy
 
@@ -180,11 +226,11 @@ request. The returned flags (`debug`, `imagegen_ready`, `home_before_draw`,
 
 | Request | Path |
 | --- | --- |
-| Structured/geometric (shapes, coordinates, JSON) | `plotter_home` → `render_preview` (only when `debug=true`) → `scene` |
-| Free-form/illustrative and `imagegen_ready=true` | `plotter_home` → `prompt`; on failure, author a simple scene and use `scene` |
+| Structured/geometric (shapes, coordinates, JSON) | `home` → `render_preview` (only when `debug=true`) → `scene` |
+| Free-form/illustrative and `imagegen_ready=true` | `home` → `prompt`; on failure, author a simple scene and use `scene` |
 
 The skill enforces the same behavior even if the planner omits a step:
-`scene`/`image`/`prompt` home before the trajectory when
+`scene`/`image`/`prompt` home before the move sequence when
 `home_before_draw: true`, and a non-dry-run `scene` writes
 `output_dir/last_preview.png` before moving when `debug: true`. Passing
 `skip_home=true` / `skip_preview=true` prevents duplicate work after the
@@ -193,11 +239,10 @@ never block drawing.
 
 ## Robot description
 
-[`soma.yaml`](soma.yaml) and [`urdf/xyz_plotter.urdf`](urdf/xyz_plotter.urdf)
-are served by Soma. The description contains the body footprint, the
-three-axis tree, and the complete capability boundary used by Pilot and other
-consumers. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the layering
-and data flow.
+`soma.yaml` and `urdf/xyz_plotter.urdf` are served by Soma. The description
+contains the body footprint, the three-axis tree, and the complete capability
+boundary used by Pilot and other consumers. See `docs/ARCHITECTURE.md` for the
+layering and data flow, and `docs/PLC_PROTOCOL.md` for the wire protocol.
 
 The robot cannot move its base, navigate, sense the environment, avoid
 obstacles, change pens or colours, control pen pressure, or verify drawing

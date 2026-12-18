@@ -3,6 +3,7 @@ rbnx-build/
 rbnx-boot/
 logs/
 images/
+# Local package checkouts used for development only; publish packages from their own repos.
 packages/
 __pycache__/
 *.py[cod]
@@ -15,9 +16,14 @@ __pycache__/
 htmlcov/
 # Local deployment overrides may contain live API keys. Never commit them.
 *.local.yaml
+# Local deployment configuration (copy from config/*.example.yaml).
+config/workcell.yaml
+config/plotter.yaml
 .venv/
 .uv-sync.lock
 .env
 .env.*
 .DS_Store
+.vscode/
 .vlmkey
+claude.md

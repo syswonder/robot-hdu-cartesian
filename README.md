@@ -6,7 +6,7 @@ has no chassis, no arm joints, no camera, and no autonomous motion: an
 external PLC owns interpolation, limits, and the emergency stop, while
 Robonix only sends validated millimetre waypoints.
 
-![XYZ Cartesian pen plotter](assets/robot.png)
+![plotter](assets/robot.jpg)
 
 ## Hardware
 
@@ -28,25 +28,6 @@ Geometry is millimetres everywhere: paper coordinates, waypoints, workspace
 limits, and PLC payloads. The URDF is description-only and never used for
 control.
 
-## Related repositories
-
-This repository is the **robot body / deployment** repo. It references three
-independently versioned packages by URL:
-
-| Layer | Repository | Contracts | Responsibility |
-| --- | --- | --- | --- |
-| primitive | [`primitive-hdu-cass-plc-rbnx`](https://github.com/syswonder/primitive-hdu-cass-plc-rbnx) | `robonix/primitive/hdu_cass_plc/{get_state,move,home,power_on,power_off}` | The only package that talks TCP to the PLC; state, power, homing, and point-by-point motion |
-| skill | [`skill-write_text-rbnx`](https://github.com/syswonder/skill-write_text-rbnx) | `robonix/skill/write_text/write` | Turns Chinese/English text into pen strokes |
-| skill | [`skill-draw-rbnx`](https://github.com/syswonder/skill-draw-rbnx) | `robonix/skill/draw/{config,scene,prompt,render_preview,image,list_images}` | Declarative scenes, prompt-to-image, debug previews, and traced images |
-
-Text and drawing share the same primitive but have disjoint configuration and
-tool surfaces. Keeping them in separate packages keeps each `config.spec`
-small and prevents text-only fields such as `font_size_mm` from leaking into
-the drawing tools.
-
-The primitive must be declared before the skills. `rbnx boot` has no
-defer/retry, and a skill resolves `robonix/primitive/hdu_cass_plc/{move,home}`
-through Atlas when it is first activated.
 
 ## Repository layout
 
@@ -104,40 +85,6 @@ source .vlmkey                 # or: set -a; . ./.vlmkey; set +a
 > excludes both, but a key can still leak through shell history, logs, editor
 > settings, or screenshots. If a key is exposed, rotate it immediately. Keep the
 > checked-in manifest free of credentials.
-
-### Local package development (optional)
-
-`robonix_manifest.yaml` references the packages by GitHub `url:`. To build and
-test local checkouts under `packages/`, copy the manifest to the git-ignored
-`robonix_manifest.local.yaml` and replace each `url:` with a `path:`:
-
-```yaml
-primitive:
-  - name: hdu_cass_plc
-    path: packages/primitives/primitive-hdu-cass-plc
-    config: { ... }
-
-skill:
-  - name: write_text
-    path: packages/skills/skill-write_text-rbnx
-    config: { ... }
-
-  - name: draw
-    path: packages/skills/skill-draw-rbnx
-    config: { ... }
-```
-
-For the related PLC-side deployments, please see
-https://github.com/HDU-FROST/PLC-cartesian.
-
-The PLC does not need to be reachable at boot (the primitive connects lazily on
-the first request); before the first motion call confirm the configured TCP port
-is open. ICMP may be disabled on the PLC. Replace `<PLC_IP>` below with
-`tcp.host` from `config/workcell.yaml`:
-
-```bash
-nc -z <PLC_IP> 2000 && echo "PLC TCP reachable"
-```
 
 ## Build and boot
 
@@ -252,4 +199,4 @@ supported.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT.
